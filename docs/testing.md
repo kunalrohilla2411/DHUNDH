@@ -1,5 +1,11 @@
 # Verification · 18 December 2026
 
+## Submission verification
+
+Python 3.12: 14 backend tests passed. The deployed guest flow returned HTTP 200 for route analysis, reports and the demo forecast. The live Jaipur to Delhi request displayed two options. The hosted sign-in screen reported authentication unconfigured. See [deployed screenshots](../README.md#screenshots).
+
+## Earlier local checks
+
 - Windows, Node 24.21, Python 3.14.8, Playwright Chromium. TypeScript and Vite production build passed. Build warnings: chunk size (notably MapLibre) and package-level “use client” directives ignored by Vite.
 - Ten pytest tests passed: demo API, optimizer and input validation, report validation/rate limit/expiry, unavailable forecasts and failed provider, score boundaries and time matching, mocked DynamoDB and S3 round trip. One Starlette TestClient dependency deprecation warning.
 - Real OSRM and Open-Meteo requests succeeded locally. Earlier waypoint-constrained corridor test before dynamic routing: 279.3 km, 3 h 53 min, 100% sampled visibility coverage. This is a historical integration check, not current travel advice.

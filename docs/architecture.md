@@ -1,22 +1,6 @@
 # Architecture
 
-```mermaid
-flowchart TD
-  Browser[React / MapLibre or Google Maps JS / Canvas / SVG] --> Static[Amplify Hosting or local Vite]
-  Browser --> Gateway[API Gateway HTTP API]
-  Gateway --> Lambda[Lambda / Mangum / FastAPI]
-  Browser -->|local proxy| Local[Uvicorn / FastAPI]
-  Local --> SQLite[(SQLite)]
-  Local --> Engine[Python route engine]
-  Lambda --> Engine
-  Engine --> OSRM[Open: Photon and OSRM]
-  Engine --> Google[Google: Places New and Routes]
-  Browser -->|Google mode| JS[Google Maps JavaScript API]
-  Engine --> Forecast[Open-Meteo hourly data]
-  Lambda --> Store[(DynamoDB reports / cache / metadata)]
-  Lambda --> Bucket[(Private S3 snapshots and analysis JSON)]
-  Lambda --> Logs[CloudWatch logs and alarms]
-```
+See the [deployment diagram](../README.md#architecture) for the active guest path and optional cloud integrations. During local development Vite proxies /api to Uvicorn, which uses SQLite unless TABLE is configured.
 
 The map projects the actual highway polyline through the matching provider map. Live routes fit their full geometry with dashboard padding. Google data is not drawn on MapLibre. A transparent canvas draws the route passes and layered noise; HTML markers remain clickable. The optimizer changes the selected precomputed option without a network round trip. TanStack Query refreshes reports; Zustand holds layer state. Saved routes use browser local storage.
 
@@ -37,7 +21,7 @@ See the running [OpenAPI explorer](http://127.0.0.1:8000/docs). Times without of
 | GET | /api/forecast?location=2 | Hourly series; demo_mode=true for samples |
 | POST | /api/route/analyze | Geometry, time options, segment visibility and summary |
 | POST | /api/route/optimize | Same full comparison and recommended start index |
-| GET / POST | /api/reports | Recent reports or submit location, category, condition and description |
+| GET / POST | /api/reports | Read recent reports or authenticate to submit location, category, condition and description |
 
 Example request for either route endpoint:
 

@@ -21,4 +21,21 @@ client_secret*.json
 
 .lambda-build/
 .lambda-test/
-dhundh-backend.zip
+
+# Local credentials, virtual environments and generated artifacts
+.aws/
+*.p12
+*.pfx
+*.ppk
+credentials.json
+venv/
+env/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.vite/
+coverage/
+playwright-report/
+test-results/
+*.zip

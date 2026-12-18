@@ -18,4 +18,4 @@ DHUNDH helps travellers on India's Jaipur–Delhi NH48 corridor compare departur
 
 **2:20–2:45 — Live evidence.** Click Demo Mode to request a live analysis. Point out provider distance, timestamp and data coverage. If offline, explain the visible failure and explicitly stay in demo. Never present simulated values as current.
 
-**2:45–3:00 — Architecture.** Show the architecture diagram. Explain that the local API is packaged for Lambda behind API Gateway, with DynamoDB for short-lived records, S3 for snapshots and CloudWatch for observability. Close with the advisory: “Forecast estimates only. Actual road visibility may vary. Follow official advisories and road conditions.”
+**2:45–3:00 — Architecture.** Show the architecture diagram. Explain that Amplify serves React and API Gateway invokes FastAPI on Lambda. The active store is temporary SQLite. DynamoDB, S3 and CloudWatch alarms are defined in the optional SAM stack, not verified as active. Close with the advisory: “Forecast estimates only. Actual road visibility may vary. Follow official advisories and road conditions.”

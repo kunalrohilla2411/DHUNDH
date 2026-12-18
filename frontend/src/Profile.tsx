@@ -1,3 +1,4 @@
+import { readJson } from "./api";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -330,9 +331,9 @@ function SettingsPanel({
                     await request("me/photo", "PUT", file);
                     u.hasPhoto = true;
                   }
-                  const profile = await (
+                  const profile = await readJson(
                     await request("me/profile", "PUT", p)
-                  ).json();
+                  );
                   update(profile);
                   set(profile);
                   upload(undefined);

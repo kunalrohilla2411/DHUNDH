@@ -1,3 +1,4 @@
+import { readJson } from "./api";
 import RouteProfile from "./RouteProfile";
 import { PlaceInput, demoPlace, pin, resolvePlace, storable } from "./Places";
 import { createRoot } from "react-dom/client";
@@ -1102,13 +1103,13 @@ function App() {
                       const f = e.currentTarget,
                         v = Object.fromEntries(new FormData(f));
                       try {
-                        const published = await (
+                        const published = await readJson(
                           await privateRequest("reports", "POST", {
                             ...v,
                             corridor,
                             location: +v.location,
                           })
-                        ).json();
+                        );
                         if (account)
                           account.data.submissions.unshift(published);
                         await reports.refetch();

@@ -1,3 +1,4 @@
+import { apiUrl, readJson } from "./api";
 import { Amplify } from "aws-amplify";
 import "aws-amplify/auth/enable-oauth-listener";
 import * as auth from "aws-amplify/auth";
@@ -113,7 +114,6 @@ async function token() {
   }
   return access?.toString();
 }
-const prefix = (env.VITE_API_URL || "") + "/api/";
 export async function request(path: string, method = "GET", body?: unknown) {
   const owner = account?.sub;
   const bearer = await token();
@@ -122,7 +122,7 @@ export async function request(path: string, method = "GET", body?: unknown) {
     throw Error("Please sign in again.");
   }
   const file = body instanceof Blob;
-  const r = await fetch(prefix + path, {
+  const r = await fetch(apiUrl(path), {
     method,
     credentials: "omit",
     redirect: "error",
@@ -152,7 +152,7 @@ function expire() {
 export async function restore() {
   if (!ready || !(await token())) return null;
   if (mock) activeDevToken = (await token()) || null;
-  account = (await (await request("me")).json()) as Account;
+  account = (await readJson(await request("me"))) as Account;
   return account;
 }
 export function unit() {
@@ -221,7 +221,7 @@ export async function perform(action: string, v: Inputs): Promise<string> {
             body: JSON.stringify(v),
             redirect: "error",
           });
-    const result = await r.json();
+    const result = await readJson(r);
     if (!r.ok)
       throw Error(
         typeof result.detail === "string"

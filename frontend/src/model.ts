@@ -1,3 +1,4 @@
+import { apiUrl, readJson } from "./api";
 import demo from "./demo.json";
 import { create } from "zustand";
 export const names = [
@@ -115,7 +116,7 @@ export async function api<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const res = await fetch(
-    (import.meta.env.VITE_API_URL || "") + "/api/" + path,
+    apiUrl(path),
     {
       signal: signal
         ? AbortSignal.any([signal, AbortSignal.timeout(27000)])
@@ -130,12 +131,12 @@ export async function api<T>(
     },
   );
   if (!res.ok) {
-    const e = await res.json();
+    const e = await readJson(res);
     throw Error(
-      typeof e.detail === "string"
+      typeof e?.detail === "string"
         ? e.detail
-        : e.detail?.[0]?.msg || "Request failed",
+        : e?.detail?.[0]?.msg || "Request failed",
     );
   }
-  return res.json();
+  return readJson(res);
 }

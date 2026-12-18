@@ -1,0 +1,19 @@
+# Google Maps Demo Key — local setup without billing
+
+1. Open the project-root `.env` (on this computer: `E:\Kunal\Dhundh\.env`). If starting from a clean checkout, create that file. Paste the key immediately after **GOOGLE_MAPS_DEMO_KEY=**. Save and refresh the dashboard. A process environment value overrides the local file.
+2. Do not put this secret in any VITE_ variable, browser script, request URL, source file or chat. FastAPI passes it only in the Google web-service request header. The configuration endpoint returns flags, not credentials. No billing setup is needed.
+3. When configured, the planner shows **Google ⇄**. Search for three or more characters, wait 500 ms and select a prediction. The same UUID continues through a search session and terminates with Place Details. Route requests use Compute Routes only. The separate fixed demonstration does not consume Google requests. To avoid routing against an old destination, clear both fields before filling them.
+4. **Google ⇄** switches to open search and the existing dark map; **Open ⇄** switches back. Switching resets the planner to the demo so providers never exchange results. Without a key the open provider is automatic.
+5. With a private key only, Google route results use a dark distance profile and an **Open directions** link. It is not a geographic map. The Google JavaScript SDK requires a browser-visible key, and Google route content cannot be drawn on MapLibre. The pre-existing two-key option is separate; never reuse the private demo secret as a browser credential.
+
+## Usage limits
+
+The [official Demo Key guide](https://developers.google.com/maps/demo-key) lists Places API (New) and Compute Routes and a daily allowance of 100 calls per supported API. This is a prototype option. The local SQLite counter conservatively groups Autocomplete and Details under Places and counts Compute Routes separately. Each is capped at 100 attempts per UTC day per installation. Other clients, provider resets and actual quota enforcement can differ. HTTP 429 is shown without automatic paid retries. Timeline selections reuse the active analysis; repeating that same analysis within its 15-minute freshness period uses the existing options. Photos, reviews and Route Matrix are not requested.
+
+See [Places session tokens](https://developers.google.com/maps/documentation/places/web-service/using-session-tokens), [Routes display rules](https://developers.google.com/maps/documentation/routes/policies) and [Maps JS loading](https://developers.google.com/maps/documentation/javascript/load-maps-js-api). For a public launch review terms, privacy and server access controls; this setup is local.
+
+## Open provider
+
+The free path sends text to Photon with an India filter and sends endpoint coordinates to OSRM. MapLibre uses OpenFreeMap vector tiles for live journeys. English and Hindi input are accepted; native OSM name coverage varies, and the fallback uses approximate Devanagari transliteration when the native query is empty. It is not a comprehensive address database. No Nominatim autocomplete is used.
+
+The browser debounces for 500 ms after at least three characters and aborts obsolete requests. The local API paces Photon and OSRM calls separately (minimum 1.05 seconds between starts per provider per process), caches Photon suggestions for ten minutes, and limits requests per client. These are shared public demo services: do not load-test them. For multiple workers, Lambda or significant traffic, configure your own PHOTON_URL and ROUTER_URL and enforce shared quotas at the gateway. See [Photon](https://github.com/komoot/photon) and [OSRM usage guidance](https://github.com/Project-OSRM/osrm-backend/wiki/Api-usage-policy).

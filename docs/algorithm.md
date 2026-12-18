@@ -1,0 +1,16 @@
+# Visibility exposure and departure selection
+
+1. In live mode route directly between the selected endpoints via Google Routes or OSRM. Use the selected alternative’s geometry, distance and duration. Only the demo uses the fixed NH48 sequence. Vehicle time multipliers are assumptions: car 1, motorcycle 1.08, bus 1.20, truck 1.35. They do not model truck restrictions or traffic.
+2. Accumulate the polyline's approximate geographic lengths, divide into ceil(km/8) equal sections and choose the closest road vertex to each midpoint. Use cumulative OSRM edge durations for arrival time, falling back to proportional distance if annotations are incomplete.
+3. Batch segment and stop coordinates into seven-day Open-Meteo requests of up to 40 locations each. Match each arrival to the nearest hourly timestamp in Asia/Kolkata. Temperature, humidity, dew point, wind, precipitation and cloud cover provide context. Time of day determines the forecast hour. Only visibility affects the numerical score; poor visibility can have causes other than fog.
+4. Each known segment scores 100 × ln(2000/max(1,V)) / ln(20), clipped to 0–100. At 100 m the score is 100; at 2 km it is zero. The logarithm makes changes at low visibility more prominent. Average the known equal-distance scores, rounding once at the end. Minimum includes both named stops and sampled segments. Dense kilometres sum known sections below 200 m. Partial distances are lower bounds, not estimates for unknown sections. Missing data is grey and all-missing scores are null.
+5. Evaluate 19 departures spaced 30 minutes apart. The recommended two-hour window minimizes the mean of five consecutive complete scores; earliest wins ties. No complete window means no recommendation. The plotted line is visual smoothing, not a higher-resolution prediction. Live departures must be in the future and less than five days ahead.
+6. Map bands: red below 200 m, orange from 200 to under 500, yellow 500–1000, green above 1000. These are visual conventions, not safety classes. Animated density and thermal colour are illustrations anchored to the route.
+
+## Demo calibration
+
+Demo uses an independent time curve, stop-specific visibility anchors and a fixed lower-risk interval. It is indexed by departure, not an hourly forecast lookup at each arrival. On routes omitting Kotputli the scripted index is capped by the worst sampled visibility score plus 15. Demo dense distance uses a scripted 82.8% fill of dense sections to match the reference's 46 km. The display distance is normalized to 270 km over the full corridor; the OSRM route constrained through all seven demo waypoints measured 279.3 km in testing; direct endpoints can produce different roads. These adjustments are never used for live scores.
+
+## Freshness
+
+The backend caches batches for 15 minutes. The dashboard displays retrieval time, not the weather model run time, and offers a refresh after 15 minutes. Sampling every 8 km does not improve provider grid resolution. The same model cell may serve several stops.

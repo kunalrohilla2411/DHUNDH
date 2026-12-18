@@ -1,0 +1,141 @@
+import demo from "./demo.json";
+import { create } from "zustand";
+export const names = [
+  "Jaipur",
+  "Shahpura",
+  "Kotputli",
+  "Behror",
+  "Neemrana",
+  "Gurugram",
+  "Delhi",
+];
+export const cities = names.map(
+  (n, i) =>
+    n + [" (RJ)", " (RJ)", " (RJ)", " (RJ)", " (RJ)", " (HR)", " (NCR)"][i],
+);
+export type Weather = {
+  time: string;
+  temp: number | null;
+  humidity: number | null;
+  wind: number | null;
+  direction: number | null;
+  dew: number | null;
+  rain: number | null;
+  cloud: number | null;
+  vis: number | null;
+};
+export type Option = {
+  time: string;
+  arrival: string[];
+  readings: Weather[];
+  segments: { index: number; vis: number | null }[];
+  minimum: number | null;
+  risk: number | null;
+  dense: number;
+  coverage: number;
+};
+export type Provider = "google" | "open";
+export type Place = {
+  searchText?: string;
+  provider: Provider | "pin";
+  id: string;
+  name: string;
+  address?: string;
+  lat: number;
+  lng: number;
+  kind?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  language?: "hi" | "en";
+  attributions?: { provider: string; providerUri: string }[];
+};
+export type Pair = [Place, Place];
+export type Route = {
+  corridor?: string;
+  provider?: Provider | "demo";
+  labels?: string[];
+  warnings?: string[];
+  alternatives?: {
+    km: number;
+    minutes: number;
+    description: string;
+    line: number[][];
+  }[];
+  options: Option[];
+  line: number[][];
+  stops: number[];
+  minutes: number;
+  km: number;
+  fetched: number;
+  source: string;
+  recommended: number | null;
+};
+export const initial: Route = demo;
+export const useView = create<{
+  layer: string;
+  setLayer: (layer: string) => void;
+}>((set) => ({ layer: "Fog Density", setLayer: (layer) => set({ layer }) }));
+export const color = (v: number | null) =>
+  v == null
+    ? "#909ba4"
+    : v < 200
+      ? "#ff5246"
+      : v < 500
+        ? "#ffa43d"
+        : v <= 1000
+          ? "#ffdb58"
+          : "#59df88";
+export const visibility = (v: number | null) =>
+  v == null
+    ? "Unknown"
+    : v >= 1000
+      ? +(v / 1000).toFixed(1) + " km"
+      : Math.round(v) + " m";
+export const condition = (v: number | null) =>
+  v == null
+    ? "Unknown"
+    : v < 150
+      ? "Critical Fog"
+      : v < 200
+        ? "Dense Fog"
+        : v < 350
+          ? "Fog"
+          : v < 500
+            ? "Moderate Fog"
+            : v <= 1500
+              ? "Light Mist"
+              : "Clear";
+export const time = (s: string) => s.slice(11, 16);
+export const ist = (ms = Date.now()) =>
+  new Date(ms + 19800000).toISOString().slice(0, 16);
+export async function api<T>(
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const res = await fetch(
+    (import.meta.env.VITE_API_URL || "") + "/api/" + path,
+    {
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(27000)])
+        : AbortSignal.timeout(27000),
+      ...(body
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }
+        : {}),
+    },
+  );
+  if (!res.ok) {
+    const e = await res.json();
+    throw Error(
+      typeof e.detail === "string"
+        ? e.detail
+        : e.detail?.[0]?.msg || "Request failed",
+    );
+  }
+  return res.json();
+}

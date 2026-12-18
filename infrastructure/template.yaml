@@ -1,0 +1,295 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: DHUNDH NH48 forecast API and private data store
+Parameters:
+  FrontendOrigin:
+    Type: String
+    Default: http://localhost:5173
+  DomainPrefix:
+    Type: String
+    AllowedPattern: '[a-z0-9][a-z0-9-]{1,55}[a-z0-9]'
+  GoogleSecretName:
+    Type: String
+    Default: ''
+  EnableSms:
+    Type: String
+    AllowedValues: ['true','false']
+    Default: 'false'
+Conditions:
+  GoogleEnabled: !Not [!Equals [!Ref GoogleSecretName, '']]
+  SmsEnabled: !Equals [!Ref EnableSms, 'true']
+Resources:
+  SmsRole:
+    Type: AWS::IAM::Role
+    Condition: SmsEnabled
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cognito-idp.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref AWS::StackName
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: DeliverCodes
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: '*'
+  Pool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AliasAttributes: [email, phone_number]
+      UsernameConfiguration: {CaseSensitive: false}
+      AutoVerifiedAttributes: !If [SmsEnabled, [email, phone_number], [email]]
+      VerificationMessageTemplate: {DefaultEmailOption: CONFIRM_WITH_CODE}
+      UserAttributeUpdateSettings:
+        AttributesRequireVerificationBeforeUpdate: !If [SmsEnabled, [email, phone_number], [email]]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - {Name: verified_email, Priority: 1}
+          - !If [SmsEnabled, {Name: verified_phone_number, Priority: 2}, !Ref AWS::NoValue]
+      SmsConfiguration: !If
+        - SmsEnabled
+        - SnsCallerArn: !GetAtt SmsRole.Arn
+          ExternalId: !Ref AWS::StackName
+        - !Ref AWS::NoValue
+  Domain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref DomainPrefix
+      UserPoolId: !Ref Pool
+  GoogleProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: GoogleEnabled
+    Properties:
+      UserPoolId: !Ref Pool
+      ProviderName: Google
+      ProviderType: Google
+      ProviderDetails:
+        client_id: !Sub '{{resolve:secretsmanager:${GoogleSecretName}:SecretString:client_id}}'
+        client_secret: !Sub '{{resolve:secretsmanager:${GoogleSecretName}:SecretString:client_secret}}'
+        authorize_scopes: 'openid email profile'
+      AttributeMapping:
+        email: email
+        email_verified: email_verified
+        name: name
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      GenerateSecret: false
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      SupportedIdentityProviders:
+        - COGNITO
+        - !If [GoogleEnabled, !Ref GoogleProvider, !Ref AWS::NoValue]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile, aws.cognito.signin.user.admin]
+      CallbackURLs: [!Sub '${FrontendOrigin}/']
+      LogoutURLs: [!Sub '${FrontendOrigin}/']
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 7
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: days}
+  Profiles:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: owner, AttributeType: S}
+        - {AttributeName: kind, AttributeType: S}
+      KeySchema:
+        - {AttributeName: owner, KeyType: HASH}
+        - {AttributeName: kind, KeyType: RANGE}
+  Avatars:
+    Type: AWS::S3::Bucket
+    Properties:
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+
+  Data:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiry
+        Enabled: true
+  Snapshots:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireHistory
+            Status: Enabled
+            ExpirationInDays: 30
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: '$default'
+      CorsConfiguration:
+        AllowOrigins: [!Ref FrontendOrigin]
+        AllowHeaders: [Authorization, Content-Type]
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+      Auth:
+        Authorizers:
+          Cognito:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${Pool}'
+              audience: [!Ref Client]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 4
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api'
+      RetentionInDays: 14
+  Execution:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CorridorAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
+                Resource: !GetAtt Data.Arn
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem]
+                Resource: !GetAtt Profiles.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub '${Avatars.Arn}/avatars/*' 
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub '${Snapshots.Arn}/weather/*'
+                  - !Sub '${Snapshots.Arn}/analysis/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+  Backend:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-api'
+      CodeUri: ../.sam-source/
+      Handler: app.main.handler
+      Runtime: python3.13
+      MemorySize: 768
+      Timeout: 28
+      Role: !GetAtt Execution.Arn
+      Environment:
+        Variables:
+          COGNITO_USER_POOL_ID: !Ref Pool
+          COGNITO_CLIENT_ID: !Ref Client
+          USER_TABLE: !Ref Profiles
+          AVATAR_BUCKET: !Ref Avatars
+          TABLE: !Ref Data
+          BUCKET: !Ref Snapshots
+          ORIGINS: !Ref FrontendOrigin
+      Events:
+        Account:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/me
+            Method: ANY
+            Auth:
+              Authorizer: Cognito
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        Private:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/me/{proxy+}
+            Method: ANY
+            Auth:
+              Authorizer: Cognito
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        Publish:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/reports
+            Method: POST
+            Auth:
+              Authorizer: Cognito
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        Root:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Method: ANY
+            Path: /{proxy+}
+  Errors:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Backend
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+Outputs:
+  Endpoint:
+    Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  PoolId:
+    Value: !Ref Pool
+  ClientId:
+    Value: !Ref Client
+  AuthDomain:
+    Value: !Sub '${DomainPrefix}.auth.${AWS::Region}.amazoncognito.com'

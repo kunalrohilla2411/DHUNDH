@@ -39,7 +39,15 @@ app.include_router(accounts.router)
 handler = Mangum(app, lifespan="off")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("ORIGINS", "http://localhost:5173").split(","),
+    allow_origins=[
+        origin.strip()
+        for origin in os.getenv(
+            "ORIGINS",
+            "https://dhundh-lmnhya.amplify.app,"
+            "http://localhost:5173,http://127.0.0.1:5173",
+        ).split(",")
+        if origin.strip()
+    ],
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
 )

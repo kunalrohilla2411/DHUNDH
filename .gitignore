@@ -18,3 +18,7 @@ samconfig.toml
 
 .sam-source/
 client_secret*.json
+
+.lambda-build/
+.lambda-test/
+dhundh-backend.zip

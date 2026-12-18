@@ -8,7 +8,48 @@ DHUNDH compares when a driver will reach each part of a driving route in India w
 
 ## Accounts and sign-in
 
-[Local mock, AWS Cognito, Google OAuth, costs and deployment](docs/AUTH.md). Choose **Continue as Guest** for the existing planner. Use the staged deployment instructions in this guide instead of deploying the working backend folder.
+[Local mock, AWS Cognito, Google OAuth, costs and deployment](docs/AUTH.md). Choose **Continue as Guest** for the existing planner. For the existing Lambda, use the ZIP workflow below rather than uploading the working backend folder.
+
+## AWS architecture and deployment
+
+[Amplify Hosting](https://dhundh-lmnhya.amplify.app) serves the React/Vite app. The browser sends requests directly to API Gateway in Sydney (`ap-southeast-2`). API Gateway forwards them to `dhundh-backend` (Python 3.12, x86_64), where Mangum adapts HTTP events for FastAPI. The handler is `app.main.handler`.
+
+[Check API health](https://2kpxlx0hxc.execute-api.ap-southeast-2.amazonaws.com/api/health). The current API reports `{"ok":true,"storage":"SQLite"}`. Without `TABLE`, Lambda uses temporary SQLite in `/tmp`. Reports and cache entries can disappear when an instance is recycled and are not shared across instances. Local development still uses `backend/local.db`.
+
+### Update the existing function
+
+From the repository root in PowerShell, install [uv](https://docs.astral.sh/uv/) and run:
+
+```powershell
+uv venv --python 3.12 .lambda-test
+uv pip install --python .lambda-test/Scripts/python.exe -r backend/requirements-dev.txt -c infrastructure/lambda-requirements.txt
+.\.lambda-test\Scripts\python.exe infrastructure/build_lambda.py
+.\.lambda-test\Scripts\python.exe infrastructure/smoke_lambda.py
+```
+
+The [builder](infrastructure/build_lambda.py) packages only the production modules, route data and Linux dependencies. It checks ZIP integrity, uncompressed size and native library architecture. The smoke test invokes the packaged application code with host dependencies, not a Linux runtime. Neither command deploys anything.
+
+1. In the Sydney Lambda console, open **dhundh-backend ? Code ? Upload from ? .zip file**. Upload `dhundh-backend.zip` from the repository root. Verify the runtime, architecture and handler above. The template uses 768 MB memory and a 28-second timeout. Keep the existing API Gateway integration.
+2. In Amplify, set this public build variable (no trailing slash or `/api`):
+
+   ```text
+   VITE_API_URL=https://2kpxlx0hxc.execute-api.ap-southeast-2.amazonaws.com
+   ```
+
+3. Rebuild the connected branch after changing the variable. [amplify.yml](amplify.yml) uses Node 24 and publishes `frontend/dist`. Leave the variable blank locally to use Vite's proxy to port 8000. FastAPI allows the Amplify origin and localhost/127.0.0.1 on port 5173 by default. If overriding `ORIGINS`, use comma-separated origins and keep API Gateway CORS in sync.
+4. Verify health, then try a guest search, route analysis, forecast and reports from Amplify. Test sign-in and report submission separately with a configured account.
+
+### Optional persistent storage and accounts
+
+The [SAM template](infrastructure/template.yaml) describes a **separate full-stack provisioning workflow**, not the observed SQLite setup. It can create billable resources. Do not deploy it over a manually created function or log group of the same name. See the [SAM guide](docs/deployment.md) and [Cognito/Google instructions](docs/AUTH.md).
+
+| Lambda variables | Purpose |
+| --- | --- |
+| `TABLE`, `BUCKET` | DynamoDB reports/cache (string key `id`, TTL `expiry`) and S3 weather/analysis snapshots |
+| `USER_TABLE`, `AVATAR_BUCKET` | DynamoDB profiles (string keys `owner` and `kind`) and private S3 avatars |
+| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` | Cognito token validation for accounts and report submission |
+
+Grant the execution role only the required table and bucket permissions. Keep credentials and private provider keys out of Git, ZIPs and browser-visible `VITE_*` variables.
 
 ## Run on Windows
 
@@ -40,7 +81,7 @@ The default live stack is **Photon + OSRM + MapLibre**. For no-billing Google Pl
 
 ## Try it
 
-- **Demo** opens on 18 December at 05:30 IST. Drag the chart to 08:30, select a location and start the simulated journey. The reference scenario uses a scripted score, 86% illustrative confidence, 270 km, 5h 12m and a fixed sunrise. It is not a measured forecast. The page bundles the default analysis, route and regional vector tiles. The local API handles new analyses, forecasts and reports.
+- **Demo** opens on 18 December at 05:30 IST. Drag the chart to 08:30, select a location and start the simulated journey. The reference scenario uses a scripted score, 86% illustrative confidence, 270 km, 5h 12m and a fixed sunrise. It is not a measured forecast. The page bundles the default analysis, route and regional vector tiles. The API handles new analyses, forecasts and reports.
 - **Live** (click the mode badge) starts an hour ahead in IST. The active routing provider supplies road geometry and travel times. Open-Meteo supplies hourly weather. If a request fails, the previous analysis retains its original mode and a visible error appears. No simulated weather is substituted.
 - **Explore** hides the planner and optimizer and shows report counts on the active corridor. **Forecast** compares two stops for 24 hours. **Community Reports** accepts public, unverified observations that expire in two hours. A bookmark saves the analyzed route in this browser. Saved live trips with past departures are moved an hour ahead when reanalyzed.
 - **Visibility** hides fog; **Thermal** colours the route by forecast air temperature, not satellite surface measurements. Satellite imagery is not configured.

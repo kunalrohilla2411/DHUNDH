@@ -1,5 +1,6 @@
 import os, json, time, sqlite3, uuid, zlib, base64
 from pathlib import Path
+from tempfile import gettempdir
 
 table = None
 if os.getenv("TABLE"):
@@ -10,7 +11,13 @@ if os.getenv("TABLE"):
 
 
 def db():
-    c = sqlite3.connect(Path(__file__).parent.parent / "local.db")
+    # Lambda's writable temp directory is private to one execution environment.
+    directory = (
+        Path(gettempdir())
+        if os.getenv("AWS_LAMBDA_FUNCTION_NAME")
+        else Path(__file__).parent.parent
+    )
+    c = sqlite3.connect(directory / "local.db")
     c.execute(
         "CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, body TEXT, expiry INTEGER)"
     )

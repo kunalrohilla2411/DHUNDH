@@ -1,6 +1,6 @@
 # DHUNDH accounts · Windows setup
 
-No cloud resources have been created. Use local mode until you approve AWS costs. All paths below are relative to E:\Kunal\Dhundh.
+The steps below describe optional account provisioning, not a routine update to the existing Lambda. Use local mode to avoid AWS charges. Run commands from the repository root.
 
 ## 1. Local development, no AWS account
 
@@ -19,12 +19,12 @@ Guest mode retains maps, live search, forecasts, planning, simulation and local 
 
 ## 2. Decide on the URLs and region before deploying
 
-Example: ap-south-1 (Mumbai), stack dhundh, domain prefix dhundh-youruniqueid. Replace the prefix with a unique lowercase DNS label. Set FrontendOrigin to http://localhost:5173 for the first local UI test against a deployed API, or your exact HTTPS origin, **without** a trailing slash. Use a separate stack for isolated environments. The SAM template registers the origin plus / as both callback and logout URL, and allows only that origin for API CORS. Local browser testing with a deployed API still uses AWS resources.
+Example: ap-southeast-2 (Sydney), stack dhundh, domain prefix dhundh-youruniqueid. Replace the prefix with a unique lowercase DNS label. Set FrontendOrigin to http://localhost:5173 for the first local UI test against a deployed API, or your exact HTTPS origin, **without** a trailing slash. For isolated stacks, give the function and log group unique names before provisioning. The SAM template registers the origin plus / as both callback and logout URL, and allows that origin plus localhost and 127.0.0.1 on port 5173 for API CORS. Local browser testing with a deployed API still uses AWS resources.
 
 ## 3. Optional Google login (not the Google Maps key)
 
 1. In Google Cloud Console select a project → Google Auth Platform → Branding. Set app name DHUNDH, support email and developer contact. Set Audience to External for a personal project, keep Testing and add your Google account under Test users. Under Data Access use openid, email and profile only.
-2. Go to Clients → Create client → Web application. Use the **Cognito** origin https://dhundh-youruniqueid.auth.ap-south-1.amazoncognito.com under Authorized JavaScript origins. Under Authorized redirect URIs add exactly https://dhundh-youruniqueid.auth.ap-south-1.amazoncognito.com/oauth2/idpresponse (no trailing slash). Substitute your prefix and region. The frontend URL is the Cognito app callback, **not** Google's redirect URI.
+2. Go to Clients → Create client → Web application. Use the **Cognito** origin https://dhundh-youruniqueid.auth.ap-southeast-2.amazoncognito.com under Authorized JavaScript origins. Under Authorized redirect URIs add exactly https://dhundh-youruniqueid.auth.ap-southeast-2.amazoncognito.com/oauth2/idpresponse (no trailing slash). Substitute your prefix and region. The frontend URL is the Cognito app callback, **not** Google's redirect URI.
 3. Copy the Google OAuth client ID and secret into AWS Secrets Manager in that region, Store a new secret → Other type of secret → key/value pairs named client_id and client_secret, secret name dhundh/google-oauth. This service has a cost. Do not paste the secret into the app, Vite, a command, chat, or Git. Give the CloudFormation deployment role permission to read this specific secret (and decrypt if using a customer-managed KMS key). The runtime Lambda does not need it.
 4. Set GoogleSecretName to dhundh/google-oauth at deployment. Leave it **empty** for email-only. When rotating the secret, update the IdP resource as well; changing only the secret value doesn't refresh an existing CloudFormation dynamic reference.
 5. See [AWS social provider setup](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-social-idp.html). Google login is distinct from Maps. Never reuse the Maps demo credential. Cognito does not link matching local/Google emails here. Resolve alias conflicts through the original sign-in method; never transfer a verified alias automatically.
@@ -40,7 +40,7 @@ aws sts get-caller-identity
 powershell -NoProfile -ExecutionPolicy Bypass -File .\infrastructure\stage.ps1
 sam validate --lint --template-file infrastructure/template.yaml
 sam build --use-container --template-file infrastructure/template.yaml
-sam deploy --guided --stack-name dhundh --region ap-south-1 --capabilities CAPABILITY_IAM
+sam deploy --guided --stack-name dhundh --region ap-southeast-2 --capabilities CAPABILITY_IAM
 ~~~
 
 Repeat staging before every build. It excludes the mock API, local database, logs, secrets and tests. Choose FrontendOrigin and DomainPrefix from step 2, GoogleSecretName from step 3 or blank, EnableSms=false. Allow IAM role creation only after reviewing the change set. The public catch-all route is intentional for maps and forecasts; private routes use the JWT authorizer and are checked again by Lambda. Never disable backend checks. Record stack outputs Endpoint, PoolId, ClientId and AuthDomain.
@@ -56,7 +56,7 @@ Do **not** create a second user pool manually. In Cognito → User pools → the
 Edit **E:\Kunal\Dhundh\frontend\.env.local** (template: frontend/.env.example). Restart Vite after changes. Keep existing Maps settings. Example, substituting actual stack outputs:
 
 ~~~dotenv
-VITE_AWS_REGION=ap-south-1
+VITE_AWS_REGION=ap-southeast-2
 VITE_COGNITO_USER_POOL_ID=<PoolId>
 VITE_COGNITO_CLIENT_ID=<ClientId>
 VITE_COGNITO_DOMAIN=<AuthDomain>

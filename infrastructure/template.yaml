@@ -4,7 +4,7 @@ Description: DHUNDH NH48 forecast API and private data store
 Parameters:
   FrontendOrigin:
     Type: String
-    Default: http://localhost:5173
+    Default: https://dhundh-lmnhya.amplify.app
   DomainPrefix:
     Type: String
     AllowedPattern: '[a-z0-9][a-z0-9-]{1,55}[a-z0-9]'
@@ -167,7 +167,7 @@ Resources:
     Properties:
       StageName: '$default'
       CorsConfiguration:
-        AllowOrigins: [!Ref FrontendOrigin]
+        AllowOrigins: [!Ref FrontendOrigin, http://localhost:5173, http://127.0.0.1:5173]
         AllowHeaders: [Authorization, Content-Type]
         AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
       Auth:
@@ -183,7 +183,7 @@ Resources:
   Logs:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api'
+      LogGroupName: /aws/lambda/dhundh-backend
       RetentionInDays: 14
   Execution:
     Type: AWS::IAM::Role
@@ -220,10 +220,11 @@ Resources:
   Backend:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub '${AWS::StackName}-api'
+      FunctionName: dhundh-backend
       CodeUri: ../.sam-source/
       Handler: app.main.handler
-      Runtime: python3.13
+      Runtime: python3.12
+      Architectures: [x86_64]
       MemorySize: 768
       Timeout: 28
       Role: !GetAtt Execution.Arn
@@ -235,7 +236,7 @@ Resources:
           AVATAR_BUCKET: !Ref Avatars
           TABLE: !Ref Data
           BUCKET: !Ref Snapshots
-          ORIGINS: !Ref FrontendOrigin
+          ORIGINS: !Sub '${FrontendOrigin},http://localhost:5173,http://127.0.0.1:5173'
       Events:
         Account:
           Type: HttpApi

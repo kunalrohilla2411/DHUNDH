@@ -29,6 +29,6 @@ Example request for either route endpoint:
 {"start":0,"end":6,"departure":"2026-12-18T03:00","vehicle":"SUV / Car","demo":true}
 ```
 
-For live analysis set demo=false, supply a future ISO departure, provider (open or google), a zero-based alternative index and two endpoints. Each endpoint has name, id, lat, lng and provider (open, google or pin). A provider mismatch is rejected. Labels are endpoints and distance markers; stops index the actual route line. Reports use the returned corridor hash to isolate stop numbers. The cloud analysis archive excludes Google trips.
+For live analysis set demo=false, supply a future ISO departure up to 45 days ahead (IST; weather unavailable beyond the 16-day forecast including today), provider (open or google), a zero-based alternative index and two endpoints. Each endpoint has name, id, lat, lng and provider (open, google or pin). A provider mismatch is rejected. Labels are endpoints and distance markers; stops index the actual route line. Reports use the returned corridor hash to isolate stop numbers. The cloud analysis archive excludes Google trips.
 
 Reports are server-timestamped and unverified. No client can self-assign verified status. Reports expire after two hours, weather after 15 minutes, cloud analysis metadata after one day. The small-scale cloud implementation scans and filters records; partition reports and add a time index before scaling. Cache bodies are compressed for DynamoDB, skipping oversized entries. Error responses include 422 validation, 429 throttling and 502 service failures.

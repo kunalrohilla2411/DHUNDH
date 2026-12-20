@@ -107,3 +107,60 @@ def test_risk():
         )["vis"]
         == 270
     )
+
+
+def test_departure_window(client, monkeypatch):
+    now = datetime(2026, 12, 20, 0, 15, tzinfo=engine.IST)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    async def router(*args):
+        return engine.raw
+
+    async def unexpected_weather(points):
+        pytest.fail("No forecast request outside the provider window")
+
+    monkeypatch.setattr(engine, "datetime", Clock)
+    monkeypatch.setattr(engine, "request", router)
+    monkeypatch.setattr(engine, "weather", unexpected_weather)
+    limit = now + timedelta(days=45)
+    for departure in (now, now - timedelta(minutes=1), limit + timedelta(seconds=1)):
+        response = client.post(
+            "/api/route/analyze", json=dict(demo=False, departure=departure.isoformat())
+        )
+        assert response.status_code == 422
+        assert "45 days (IST)" in response.text
+
+    for departure in (now + timedelta(days=16), limit):
+        response = client.post(
+            "/api/route/optimize",
+            json=dict(
+                demo=False, departure=departure.astimezone(engine.timezone.utc).isoformat()
+            ),
+        )
+        assert response.status_code == 200
+        result = response.json()
+        assert result["source"].startswith("Forecast unavailable")
+        assert result["recommended"] is None
+        assert len(result["options"]) == (1 if departure == limit else 19)
+        expected = departure.replace(tzinfo=None).isoformat()
+        assert result["options"][0]["time"] == expected
+        assert all(o["risk"] is None and not o["coverage"] for o in result["options"])
+
+    for days in (6, 15, 30, 44):
+        engine.Trip(demo=False, departure=now.replace(tzinfo=None) + timedelta(days=days))
+
+
+def test_forecast_range(client, monkeypatch):
+    async def provider(url, params):
+        assert params["forecast_days"] == 16
+        assert params["timezone"] == "Asia/Kolkata"
+        return {"hourly": {"time": ["2027-01-04T23:00"], "visibility": [420]}}
+
+    monkeypatch.setattr(engine, "request", provider)
+    rows = client.get("/api/forecast?location=2").json()["rows"]
+    assert engine.match(rows, datetime(2027, 1, 4, 23))["vis"] == 420
+    assert engine.match(rows, datetime(2027, 1, 5))["vis"] is None

@@ -34,9 +34,9 @@ AWS Winter Hackathon 2026 · 20 December 2026 · Kunal Rohilla
 
 ## Workflow
 
-1. Choose endpoints, a vehicle and a departure less than five days ahead. Times are shown in India Standard Time.
+1. Choose endpoints, a vehicle and a departure in the future, up to 45 days ahead. Times are shown in India Standard Time.
 2. For live trips, the backend requests road geometry and travel time, then samples roughly every 8 km. It estimates arrival at each sample and matches it to the closest hourly forecast.
-3. The engine compares **19 departures at 30-minute intervals**. It averages visibility scores across known segments and reports coverage separately. Below 200 m counts toward dense exposure; visibility alone drives the score.
+3. The engine compares **up to 19 departures at 30-minute intervals**. It averages visibility scores across known segments and reports coverage separately. Below 200 m counts toward dense exposure; visibility alone drives the score.
 4. The recommended two-hour window has the lowest mean score across five consecutive departures with complete coverage. Without a complete window, there is no recommendation.
 
 The 0–100 index is **not a crash probability**. See [scoring, missing data and demo calibration](docs/algorithm.md).
@@ -215,7 +215,7 @@ VITE_API_URL=https://2kpxlx0hxc.execute-api.ap-southeast-2.amazonaws.com
 
 - Lambda SQLite is **temporary and isolated per execution environment**. Reports and cached forecasts may disappear or differ between instances. Local development uses `backend/local.db`.
 - The public site reported sign-in unconfigured. Guest analysis works; Google login, account synchronization and authenticated report submission were not verified end to end.
-- Forecasts are hourly and may be cached for 15 minutes. Low visibility may have causes other than fog. Vehicle multipliers are estimates, not traffic predictions or vehicle-specific routing restrictions.
+- [Open-Meteo](https://open-meteo.com/en/docs) provides up to 16 calendar days including today (IST). Later trips still show routing, but weather is unavailable; no historical or demo fallback is used. Forecasts are hourly and may be cached for 15 minutes. Low visibility may have causes other than fog. Vehicle multipliers are estimates, not traffic predictions or vehicle-specific routing restrictions.
 - Public routing, search, map and weather services can be unavailable or rate-limited. No satellite imagery provider is configured. The demo's scripted values and animation are not observations.
 
 ## Future work

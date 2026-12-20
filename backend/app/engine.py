@@ -10,6 +10,8 @@ from bisect import bisect_left
 from fastapi import HTTPException
 
 IST = timezone(timedelta(hours=5, minutes=30))
+MAX_ADVANCE = timedelta(days=45)
+FORECAST_DAYS = 16  # Open-Meteo counts today as day one.
 raw = json.loads((Path(__file__).parent / "data/nh.json").read_text(encoding="utf8"))
 names = "Jaipur Shahpura Kotputli Behror Neemrana Gurugram Delhi".split()
 coords = [w["location"] for w in raw["waypoints"]]
@@ -44,8 +46,8 @@ class Trip(BaseModel):
             self.departure = self.departure.astimezone(IST).replace(tzinfo=None)
         if not self.demo and not timedelta(0) < self.departure - datetime.now(
             IST
-        ).replace(tzinfo=None) < timedelta(days=5):
-            raise ValueError("Choose a future departure within five days (IST)")
+        ).replace(tzinfo=None) <= MAX_ADVANCE:
+            raise ValueError("Choose a future departure within 45 days (IST)")
         return self
 
 
@@ -185,7 +187,8 @@ async def weather(points):
             rows=[row for part in results for row in part["rows"]],
             fetched=min(r["fetched"] for r in results),
         )
-    k = "weather:" + hashlib.sha256(str(points).encode()).hexdigest()
+    digest = hashlib.sha256(str(points).encode()).hexdigest()
+    k = f"weather:{FORECAST_DAYS}:{datetime.now(IST).date()}:{digest}"
     cached = get(k)
     if cached:
         return cached
@@ -195,7 +198,9 @@ async def weather(points):
     }
     result = await request(
         os.getenv("WEATHER_URL", "https://api.open-meteo.com/v1/forecast"),
-        dict(**params, hourly=fields, timezone="Asia/Kolkata", forecast_days=7),
+        dict(
+            **params, hourly=fields, timezone="Asia/Kolkata", forecast_days=FORECAST_DAYS
+        ),
     )
     rows = []
     for loc in result if isinstance(result, list) else [result]:
@@ -295,14 +300,18 @@ async def analyze(q: Trip):
             *[f"Km {km*ds[j]/ds[-1]:.0f}" for j in stops[1:-1]],
             labels[-1],
         ]
-    data = (
-        dict(fetched=time.time())
-        if q.demo
-        else await weather([line[j] for j in samples + stops])
-    )
+    now = datetime.now(IST).replace(tzinfo=None)
+    outside = (q.departure.date() - now.date()).days >= FORECAST_DAYS
+    if q.demo or outside:
+        data = dict(fetched=time.time(), rows=[[] for _ in samples + stops])
+    else:
+        data = await weather([line[j] for j in samples + stops])
     options = []
     for k in range(19):
         t = q.departure + timedelta(minutes=30 * k)
+
+        if not q.demo and t > now + MAX_ADVANCE:
+            break
 
         def eta(j):
             return t + timedelta(minutes=minutes * elapsed[j] / elapsed[-1])
@@ -353,7 +362,10 @@ async def analyze(q: Trip):
             )
         )
     best = min(
-        (i for i in range(15) if all(o["coverage"] == 100 for o in options[i : i + 5])),
+        (
+            i for i in range(len(options) - 4)
+            if all(o["coverage"] == 100 for o in options[i : i + 5])
+        ),
         key=lambda i: sum(o["risk"] for o in options[i : i + 5]),
         default=None,
     )
@@ -392,6 +404,7 @@ async def analyze(q: Trip):
         source=(
             "Simulation"
             if q.demo
-            else "Open-Meteo / " + ("Google Maps" if q.provider == "google" else "OSRM")
+            else ("Forecast unavailable / " if outside else "Open-Meteo / ")
+            + ("Google Maps" if q.provider == "google" else "OSRM")
         ),
     )

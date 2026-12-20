@@ -108,11 +108,21 @@ const samples = [
 ];
 const disclaimer =
   "Forecast estimates only. Actual road visibility may vary. Follow official advisories and road conditions.";
+const departureHint = "Choose a future departure within 45 days (IST)";
+function limits(now: number) {
+  return { min: ist(now + 60000), max: ist(now + 45 * 86400000) };
+}
+function validDeparture(value: string) {
+  const { min, max } = limits(Date.now());
+  return value >= min && value <= max;
+}
 function Forecast({
+  departure,
   demo,
   id,
   route,
 }: {
+  departure: string;
   demo: boolean;
   id: number;
   route: Route;
@@ -142,7 +152,7 @@ function Forecast({
       {[first, second].map(({ data, error }, k) => {
         const rows =
           data?.rows
-            .filter((r) => demo || r.time >= ist().slice(0, 13))
+            .filter((r) => demo || r.time >= departure.slice(0, 13))
             .slice(0, 24) ?? [];
         return (
           <div key={k}>
@@ -160,10 +170,12 @@ function Forecast({
               {error
                 ? error.message
                 : data
-                  ? data.source +
-                    (demo
-                      ? " • Dec 18"
-                      : " • fetched " + ist(data.fetched * 1000) + " IST")
+                  ? !demo && !rows.length
+                    ? "Forecast unavailable for this departure"
+                    : data.source +
+                      (demo
+                        ? " • Dec 18"
+                        : " • fetched " + ist(data.fetched * 1000) + " IST")
                   : "Loading forecast…"}
             </p>
             <svg viewBox="0 0 240 54">
@@ -256,6 +268,16 @@ function App() {
     [playing, setPlaying] = useState(false),
     [speed, setSpeed] = useState(1),
     [follow, setFollow] = useState(false);
+  const { min, max } = limits(clock);
+  const date = form.departure.slice(0, 10);
+  function selectDeparture(value: string) {
+    if (!form.demo && !validDeparture(value)) {
+      setError(departureHint);
+      return;
+    }
+    setError("");
+    setForm({ ...form, departure: value });
+  }
   const request = useRef(0);
   const ids = route.stops.map((_, i) =>
       trip.demo ? trip.start + Math.sign(trip.end - trip.start) * i : i,
@@ -345,6 +367,10 @@ function App() {
     setPage(1);
   }
   function change(i: number) {
+    if (!trip.demo && !validDeparture(route.options[i].time.slice(0, 16))) {
+      setError(departureHint);
+      return;
+    }
     cancel();
     setEmpty([false, false]);
     setError("");
@@ -398,6 +424,7 @@ function App() {
     reset();
     try {
       if (!q.demo) {
+        if (!validDeparture(q.departure)) throw Error(departureHint);
         if (q.provider && q.provider !== provider)
           throw Error(
             "This saved journey requires the " + q.provider + " provider",
@@ -829,43 +856,71 @@ function App() {
               Date
               <div>
                 {new Date(
-                  form.departure.slice(0, 10) + "T12:00",
+                  date + "T12:00+05:30",
                 ).toLocaleDateString("en-US", {
+                  timeZone: "Asia/Kolkata",
                   month: "short",
                   day: "numeric",
                   year: "numeric",
                 })}
                 <input
                   type="date"
-                  value={form.departure.slice(0, 10)}
+                  title={form.demo ? "Scripted demo date" : departureHint}
+                  min={form.demo ? undefined : min.slice(0, 10)}
+                  max={form.demo ? undefined : max.slice(0, 10)}
+                  value={date}
                   onClick={(e) => e.currentTarget.showPicker?.()}
-                  onChange={(e) =>
-                    e.target.value &&
-                    setForm({
-                      ...form,
-                      departure: e.target.value + form.departure.slice(10),
-                    })
-                  }
+                  onChange={(e) => {
+                    const day = e.target.value;
+                    if (!day) return;
+                    let value = day + form.departure.slice(10);
+                    const bounds = limits(Date.now());
+                    if (
+                      !form.demo &&
+                      day === bounds.min.slice(0, 10) &&
+                      value < bounds.min
+                    )
+                      value = bounds.min;
+                    if (
+                      !form.demo &&
+                      day === bounds.max.slice(0, 10) &&
+                      value > bounds.max
+                    )
+                      value = bounds.max;
+                    selectDeparture(value);
+                  }}
                 />
               </div>
             </label>
             <label>
               Departure
               <div>
-                {new Date(form.departure).toLocaleTimeString("en-US", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {new Date(form.departure + "+05:30").toLocaleTimeString(
+                  "en-US",
+                  {
+                    timeZone: "Asia/Kolkata",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  },
+                )}
                 <input
                   type="time"
+                  title={form.demo ? "Scripted demo time" : departureHint}
+                  min={
+                    !form.demo && date === min.slice(0, 10)
+                      ? time(min)
+                      : undefined
+                  }
+                  max={
+                    !form.demo && date === max.slice(0, 10)
+                      ? time(max)
+                      : undefined
+                  }
                   value={time(form.departure)}
                   onClick={(e) => e.currentTarget.showPicker?.()}
                   onChange={(e) =>
                     e.target.value &&
-                    setForm({
-                      ...form,
-                      departure: form.departure.slice(0, 11) + e.target.value,
-                    })
+                    selectDeparture(date + "T" + e.target.value)
                   }
                 />
               </div>
@@ -954,7 +1009,9 @@ function App() {
                   <p className="green">
                     {trip.demo
                       ? "High"
-                      : "Fetched " + time(ist(route.fetched * 1000)) + " IST"}
+                      : !o.coverage
+                        ? "Forecast unavailable"
+                        : "Fetched " + time(ist(route.fetched * 1000)) + " IST"}
                   </p>
                 )}
               </div>
@@ -1089,7 +1146,19 @@ function App() {
               </button>
             </h3>
             {dialog === tabs[2] ? (
-              <Forecast route={route} demo={trip.demo} id={ids[selected]} />
+              !trip.demo && !o.coverage ? (
+                <p>
+                  Forecast unavailable for this departure. Open-Meteo covers up
+                  to 16 days including today (IST).
+                </p>
+              ) : (
+                <Forecast
+                  departure={o.time}
+                  route={route}
+                  demo={trip.demo}
+                  id={ids[selected]}
+                />
+              )
             ) : dialog === tabs[3] ? (
               <>
                 {!account ? (
@@ -1251,22 +1320,25 @@ function App() {
           </article>
         </div>
       )}
-      {!trip.demo && clock - route.fetched * 1000 > 900000 && !error && (
-        <button
-          className="error"
-          onClick={() =>
-            analyze({
-              ...trip,
-              departure:
-                o.time.slice(0, 16) <= ist()
-                  ? ist(Date.now() + 3600000)
-                  : o.time.slice(0, 16),
-            })
-          }
-        >
-          Forecast snapshot over 15 min old • Refresh
-        </button>
-      )}
+      {!trip.demo &&
+        !!o.coverage &&
+        clock - route.fetched * 1000 > 900000 &&
+        !error && (
+          <button
+            className="error"
+            onClick={() =>
+              analyze({
+                ...trip,
+                departure:
+                  o.time.slice(0, 16) <= ist()
+                    ? ist(Date.now() + 3600000)
+                    : o.time.slice(0, 16),
+              })
+            }
+          >
+            Forecast snapshot over 15 min old • Refresh
+          </button>
+        )}
       {error && (
         <div className="error">
           {error}{" "}

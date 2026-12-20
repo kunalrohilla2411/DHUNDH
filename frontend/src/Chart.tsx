@@ -16,7 +16,8 @@ export default function Chart({
     opts = r.options,
     o = opts[index],
     best = r.recommended,
-    den = opts.length - 1;
+    last = opts.length - 1,
+    den = Math.max(1, last);
   const x = (i: number) => (i * 660) / den,
     y = (i: number) => 80 - (opts[i].risk ?? 0) * 0.69;
   let path = "";
@@ -74,7 +75,7 @@ export default function Chart({
                   (e.clientX - e.currentTarget.getBoundingClientRect().left) /
                     e.currentTarget.clientWidth,
                 ),
-              ) * den,
+              ) * last,
             ),
           );
         }}
@@ -87,7 +88,7 @@ export default function Chart({
                 (e.clientX - e.currentTarget.getBoundingClientRect().left) /
                   e.currentTarget.clientWidth,
               ),
-            ) * den,
+            ) * last,
           );
           set(i);
           if (e.buttons) change(i);
@@ -95,14 +96,14 @@ export default function Chart({
         role="slider"
         tabIndex={0}
         aria-valuemin={0}
-        aria-valuemax={den}
+        aria-valuemax={last}
         aria-valuenow={index}
         onKeyDown={(e) => {
           if (e.key.startsWith("Arrow"))
             change(
               Math.max(
                 0,
-                Math.min(den, index + (e.key === "ArrowRight" ? 1 : -1)),
+                Math.min(last, index + (e.key === "ArrowRight" ? 1 : -1)),
               ),
             );
         }}
@@ -154,7 +155,13 @@ export default function Chart({
           {time(o.time)} • SELECTED DEPARTURE
           <br />
           <span>
-            Fog Risk: {o.risk ?? "—"}/100 · Vis: {visibility(o.minimum)}
+            {o.risk == null ? (
+              "Forecast unavailable"
+            ) : (
+              <>
+                Fog Risk: {o.risk}/100 · Vis: {visibility(o.minimum)}
+              </>
+            )}
           </span>
         </div>
         {best != null && (
@@ -179,7 +186,7 @@ export default function Chart({
             <Sunrise />
           </div>
         )}
-        {hover != null && (
+        {hover != null && opts[hover] && (
           <div
             className="tip hover"
             style={{ left: Math.min(80, (hover / den) * 100) + "%" }}

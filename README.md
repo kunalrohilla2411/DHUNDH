@@ -28,7 +28,7 @@ AWS Winter Hackathon 2026 · 20 December 2026 · Kunal Rohilla
 
 - **Plan a trip in India:** search in English or Hindi, select a map point, use browser location with permission, swap endpoints or compare alternatives when the routing provider returns them.
 - **Inspect the route:** select a marker for arrival time and weather, switch between fog, visibility and thermal views, or play the journey simulation. Animation illustrates travel; it does not track a vehicle.
-- **Compare departures:** review the exposure score, minimum visibility, dense-fog distance and forecast coverage. The dashboard distinguishes scripted demo confidence from live data coverage.
+- **Compare departures:** review the exposure score, minimum visibility, dense-fog distance and risk coverage. The dashboard distinguishes scripted demo confidence from live data coverage.
 - **Explore forecasts and reports:** compare hourly forecasts and filter community observations by location. Reports are unverified, expire after two hours and do not change the forecast score.
 - **Save and revisit trips:** guests can keep routes in their browser. Account profiles, photos, synchronized collections and report submission require configured authentication. The public site currently offers guest access, not configured sign-in.
 
@@ -36,7 +36,7 @@ AWS Winter Hackathon 2026 · 20 December 2026 · Kunal Rohilla
 
 1. Choose endpoints, a vehicle and a departure in the future, up to 45 days ahead. Times are shown in India Standard Time.
 2. For live trips, the backend requests road geometry and travel time, then samples roughly every 8 km. It estimates arrival at each sample and matches it to the closest hourly forecast.
-3. The engine compares **up to 19 departures at 30-minute intervals**. It averages visibility scores across known segments and reports coverage separately. Below 200 m counts toward dense exposure; visibility alone drives the score.
+3. The engine compares **up to 19 departures at 30-minute intervals**. It averages arrival-time risk scores across known segments. Coverage is the share scored, not confidence. Dense exposure requires complete segment visibility.
 4. The recommended two-hour window has the lowest mean score across five consecutive departures with complete coverage. Without a complete window, there is no recommendation.
 
 The 0–100 index is **not a crash probability**. See [scoring, missing data and demo calibration](docs/algorithm.md).
@@ -215,7 +215,7 @@ VITE_API_URL=https://2kpxlx0hxc.execute-api.ap-southeast-2.amazonaws.com
 
 - Lambda SQLite is **temporary and isolated per execution environment**. Reports and cached forecasts may disappear or differ between instances. Local development uses `backend/local.db`.
 - The public site reported sign-in unconfigured. Guest analysis works; Google login, account synchronization and authenticated report submission were not verified end to end.
-- [Open-Meteo](https://open-meteo.com/en/docs) provides up to 16 calendar days including today (IST). Later trips still show routing, but weather is unavailable; no historical or demo fallback is used. Forecasts are hourly and may be cached for 15 minutes. Low visibility may have causes other than fog. Vehicle multipliers are estimates, not traffic predictions or vehicle-specific routing restrictions.
+- [Open-Meteo](https://open-meteo.com/en/docs) provides up to 16 calendar days including today (IST). Later arrivals use same-hour historical model estimates where available, never simulated weather. See the [45-day audit and route results](docs/weather-audit.md). Forecasts are hourly and may be cached for 15 minutes. Low visibility may have causes other than fog. Vehicle multipliers are estimates, not traffic predictions or vehicle-specific routing restrictions.
 - Public routing, search, map and weather services can be unavailable or rate-limited. No satellite imagery provider is configured. The demo's scripted values and animation are not observations.
 
 ## Future work

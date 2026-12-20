@@ -13,7 +13,7 @@ p.on("console", (m) => {
 await p.goto(process.env.URL || "http://localhost:5173");
 await p.getByText("Continue as Guest").click();
 await p.waitForTimeout(2200);
-await p.screenshot({ path: "../docs/dashboard.png" });
+if (!process.env.SKIP_SCREENSHOTS) await p.screenshot({ path: "../docs/dashboard.png" });
 import assert from "node:assert/strict";
 p.setDefaultTimeout(8000);
 assert.equal(await p.locator(".tag:visible").count(), 7);
@@ -69,10 +69,10 @@ await clock.fill(latest);
 const analyzed = p.waitForResponse((r) => r.url().endsWith("/route/analyze"));
 await p.locator(".analyze").click();
 assert.equal((await analyzed).status(), 200);
-await p.locator(".metrics").getByText("Forecast unavailable").waitFor();
+await p.getByText("HISTORY MODE", { exact: true }).waitFor();
 assert.equal(await p.locator(".plot").getAttribute("aria-valuemax"), "0");
 await p.locator("nav button").nth(2).click();
-await p.getByText(/Forecast unavailable for this departure/).waitFor();
+await p.getByText(/Archive estimates are not forecasts/).waitFor();
 await p.locator("article h3 button").click();
 await p.locator(".mode").click();
 await p.getByText("DEMO MODE", { exact: true }).waitFor();
@@ -98,7 +98,7 @@ for (const [width, height] of [
     ]),
     await p.locator(".tag:visible").count(),
   );
-  if (width === 390 || width === 2048)
+  if (!process.env.SKIP_SCREENSHOTS && (width === 390 || width === 2048))
     await p.screenshot({
       path: "../docs/view-" + width + ".png",
       fullPage: true,

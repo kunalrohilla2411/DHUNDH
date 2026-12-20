@@ -1,3 +1,4 @@
+import { readingLabel, outlook } from "./model";
 import { readJson } from "./api";
 import RouteProfile from "./RouteProfile";
 import { PlaceInput, demoPlace, pin, resolvePlace, storable } from "./Places";
@@ -107,7 +108,7 @@ const samples = [
   },
 ];
 const disclaimer =
-  "Forecast estimates only. Actual road visibility may vary. Follow official advisories and road conditions.";
+  "Weather estimates only. Actual road visibility may vary. Follow official advisories and road conditions.";
 const departureHint = "Choose a future departure within 45 days (IST)";
 function limits(now: number) {
   return { min: ist(now + 60000), max: ist(now + 45 * 86400000) };
@@ -173,6 +174,9 @@ function Forecast({
                   ? !demo && !rows.length
                     ? "Forecast unavailable for this departure"
                     : data.source +
+                      (demo
+                        ? ""
+                        : " · hourly forecast · higher uncertainty after day 7") +
                       (demo
                         ? " • Dec 18"
                         : " • fetched " + ist(data.fetched * 1000) + " IST")
@@ -321,10 +325,12 @@ function App() {
       o.minimum == null
         ? "route"
         : labels[critical < 0 ? nearestStop : critical];
+  const historical = o.sources?.includes("Historical estimate");
   const alert = sim ? w.vis : o.minimum,
     place = sim ? city : worst;
-  const warning =
-    alert == null
+  const warning = historical
+    ? "Historical risk estimate · not a forecast"
+    : alert == null
       ? "Visibility unavailable"
       : alert < 200
         ? "Dense fog expected near " + place
@@ -454,6 +460,8 @@ function App() {
         endpoints(q).every(
           (p, i) =>
             p.id === endpoints(trip)[i].id &&
+            p.lat === endpoints(trip)[i].lat &&
+            p.lng === endpoints(trip)[i].lng &&
             p.provider === endpoints(trip)[i].provider,
         );
       const existing = sameRoute
@@ -592,9 +600,11 @@ function App() {
           DHUNDH
         </div>
         <div className="badges">
-          <span>AWS WINTER HACKATHON 2026 • {trip.demo ? "DEMO" : "LIVE"}</span>
           <span>
-            ● {trip.demo ? "DEMO" : "LIVE"}: {title}
+            AWS WINTER HACKATHON 2026 • {trip.demo ? "DEMO" : "PLANNER"}
+          </span>
+          <span>
+            ● {trip.demo ? "DEMO" : "PLANNER"}: {title}
           </span>
         </div>
         <nav>
@@ -636,7 +646,7 @@ function App() {
                 .map((id) => (
                   <button key={id} onClick={() => choose(ids.indexOf(id))}>
                     {labels[ids.indexOf(id)]} •{" "}
-                    {visibility(o.readings[ids.indexOf(id)].vis)}
+                    {readingLabel(o.readings[ids.indexOf(id)])}
                   </button>
                 ))}
               <small>Search within current route</small>
@@ -666,7 +676,13 @@ function App() {
             )
           }
         >
-          {loading ? "LOADING…" : trip.demo ? "DEMO MODE" : "LIVE MODE"}
+          {loading
+            ? "LOADING…"
+            : trip.demo
+              ? "DEMO MODE"
+              : historical
+                ? "HISTORY MODE"
+                : "LIVE MODE"}
         </button>
         <UserMenu
           saved={() => setDialog(tabs[4])}
@@ -855,9 +871,7 @@ function App() {
             <label>
               Date
               <div>
-                {new Date(
-                  date + "T12:00+05:30",
-                ).toLocaleDateString("en-US", {
+                {new Date(date + "T12:00+05:30").toLocaleDateString("en-US", {
                   timeZone: "Asia/Kolkata",
                   month: "short",
                   day: "numeric",
@@ -959,6 +973,11 @@ function App() {
               <Info />
             </button>
           </h3>
+          {!trip.demo && (
+            <p>
+              Open-Meteo · {outlook(o)} · {o.coverage}% risk coverage
+            </p>
+          )}
           <motion.div
             key={o.time + route.fetched}
             initial={{ opacity: 0.6 }}
@@ -968,7 +987,7 @@ function App() {
             {[
               "Total Distance",
               "Estimated Duration",
-              "Minimum Visibility",
+              historical ? "Forecast visibility" : "Minimum Visibility",
               "Dense Fog Exposure",
               "Fog Risk Score",
               trip.demo ? "Forecast Confidence" : "Data Coverage",
@@ -984,7 +1003,7 @@ function App() {
                         (route.minutes % 60) +
                         "m",
                       o.minimum == null ? "Unknown" : o.minimum + " m",
-                      o.coverage ? o.dense + " km" : "Unknown",
+                      o.dense != null ? o.dense + " km" : "Unknown",
                       o.risk ?? "—",
                       trip.demo ? "86%" : o.coverage + "%",
                     ][i]
@@ -994,7 +1013,9 @@ function App() {
                 {i === 2 && (
                   <p style={{ color: color(o.minimum) }}>
                     {o.minimum === null
-                      ? "Missing forecast"
+                      ? historical
+                        ? "Risk only"
+                        : "No visibility"
                       : (o.minimum < 150 ? "Critical" : condition(o.minimum)) +
                         (critical < 0 ? " near " : " at ") +
                         worst}
@@ -1010,8 +1031,12 @@ function App() {
                     {trip.demo
                       ? "High"
                       : !o.coverage
-                        ? "Forecast unavailable"
-                        : "Fetched " + time(ist(route.fetched * 1000)) + " IST"}
+                        ? "Insufficient data"
+                        : historical
+                          ? "Archive estimate"
+                          : "Fetched " +
+                            time(ist(route.fetched * 1000)) +
+                            " IST"}
                   </p>
                 )}
               </div>
@@ -1034,7 +1059,7 @@ function App() {
                     : "Minimum visibility: " + visibility(alert) + "."}
                 <br />
                 {best != null && (o.risk ?? 0) > (route.options[best].risk ?? 0)
-                  ? "Lower fog exposure predicted after " +
+                  ? "Lower estimated risk at " +
                     time(route.options[best].time) +
                     " IST."
                   : "Follow official road advisories."}
@@ -1072,13 +1097,26 @@ function App() {
             </div>
           ))}
         </div>
-        {(detail || sim || page === 0) && (
+        {(detail || sim || page === 0 || historical) && (
           <div className="details" aria-live="polite">
-            {condition(w.vis)} · ETA {time(o.arrival[selected])} IST
+            {w.source} · {w.risk ?? "—"}/100 · ETA {time(o.arrival[selected])}{" "}
+            IST
             <br />
-            {route.source} · {w.time.slice(0, 16).replace("T", " ")} IST
+            {trip.demo ? "Simulation" : "Open-Meteo"} ·{" "}
+            {w.time.slice(0, 16).replace("T", " ")} IST
             <br />
-            Cloud: {w.cloud ?? "—"}% · Precipitation: {w.rain ?? "—"} mm
+            {w.samples ? (
+              <>
+                {w.samples} archive hours · below 1 km:{" "}
+                {w.low_visibility_frequency == null
+                  ? "unknown"
+                  : Math.round(w.low_visibility_frequency * 100) + "%"}
+              </>
+            ) : (
+              <>
+                Cloud: {w.cloud ?? "—"}% · Precipitation: {w.rain ?? "—"} mm
+              </>
+            )}
             <br />
             {w.vis != null && w.vis < 200
               ? "Dense fog • check advisories"
@@ -1146,11 +1184,21 @@ function App() {
               </button>
             </h3>
             {dialog === tabs[2] ? (
-              !trip.demo && !o.coverage ? (
-                <p>
-                  Forecast unavailable for this departure. Open-Meteo covers up
-                  to 16 days including today (IST).
-                </p>
+              historical ? (
+                <>
+                  <p>
+                    Open-Meteo · {outlook(o)} · {o.coverage}% risk coverage.
+                    Archive estimates are not forecasts.
+                  </p>
+                  {o.readings.map((r, i) => (
+                    <p key={i}>
+                      {labels[i]} · {time(o.arrival[i])} IST · {readingLabel(r)}{" "}
+                      · {r.samples || 0} archive hours
+                    </p>
+                  ))}
+                </>
+              ) : !trip.demo && !o.coverage ? (
+                <p>Insufficient weather data for this departure.</p>
               ) : (
                 <Forecast
                   departure={o.time}
@@ -1177,7 +1225,7 @@ function App() {
                             ...v,
                             corridor,
                             location: +v.location,
-                          })
+                          }),
                         );
                         if (account)
                           account.data.submissions.unshift(published);
@@ -1254,7 +1302,7 @@ function App() {
                     />
                     <p>
                       {s.departure.replace("T", " ")} IST · {s.vehicle} ·{" "}
-                      {s.demo ? "Demo" : "Live"}
+                      {s.demo ? "Demo" : "Plan"}
                     </p>
                     <button
                       onClick={() =>
@@ -1283,8 +1331,8 @@ function App() {
                 <b>{warning}</b>
                 {o.readings.map((a, i) => (
                   <p key={i}>
-                    {labels[i]} · {time(o.arrival[i])} IST · {condition(a.vis)}{" "}
-                    · {visibility(a.vis)}
+                    {labels[i]} · {time(o.arrival[i])} IST · {a.source} ·{" "}
+                    {readingLabel(a)}
                   </p>
                 ))}
               </>
@@ -1294,10 +1342,13 @@ function App() {
                   {title} · {route.source} · All times IST
                 </p>
                 <p>
-                  Live exposure index: each equal-distance segment scores 100 ×
-                  log(2000 / visibility in metres) / log(20), limited to 0–100.
-                  We average known segments at expected arrival and show
-                  coverage. Dense exposure counts known segments below 200 m.
+                  Fog risk combines visibility with humidity, dew-point spread
+                  and wind at arrival. Historical estimates use the same local
+                  hour within ±3 days in the prior two years, including the
+                  frequency of visibility below 1 km when available. Risk
+                  colours: green low, yellow moderate, orange high, red very
+                  high, grey insufficient. Coverage measures scored distance,
+                  not confidence.
                 </p>
                 <p>
                   Demo scores and confidence are scripted. This is not accident
@@ -1322,6 +1373,9 @@ function App() {
       )}
       {!trip.demo &&
         !!o.coverage &&
+        !o.sources?.every(
+          (s) => s === "Historical estimate" || s === "Insufficient",
+        ) &&
         clock - route.fetched * 1000 > 900000 &&
         !error && (
           <button
@@ -1336,7 +1390,7 @@ function App() {
               })
             }
           >
-            Forecast snapshot over 15 min old • Refresh
+            Analysis snapshot over 15 min old • Refresh
           </button>
         )}
       {error && (

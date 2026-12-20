@@ -14,7 +14,14 @@ export const cities = names.map(
   (n, i) =>
     n + [" (RJ)", " (RJ)", " (RJ)", " (RJ)", " (RJ)", " (HR)", " (NCR)"][i],
 );
-export type Weather = {
+type Evidence = {
+  source?: string;
+  risk?: number | null;
+  samples?: number;
+  low_visibility_frequency?: number | null;
+  vis: number | null;
+};
+export type Weather = Evidence & {
   time: string;
   temp: number | null;
   humidity: number | null;
@@ -29,10 +36,11 @@ export type Option = {
   time: string;
   arrival: string[];
   readings: Weather[];
-  segments: { index: number; vis: number | null }[];
+  sources?: string[];
+  segments: (Evidence & { index: number })[];
   minimum: number | null;
   risk: number | null;
-  dense: number;
+  dense: number | null;
   coverage: number;
 };
 export type Provider = "google" | "open";
@@ -115,21 +123,18 @@ export async function api<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch(
-    apiUrl(path),
-    {
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(27000)])
-        : AbortSignal.timeout(27000),
-      ...(body
-        ? {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          }
-        : {}),
-    },
-  );
+  const res = await fetch(apiUrl(path), {
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(27000)])
+      : AbortSignal.timeout(27000),
+    ...(body
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
   if (!res.ok) {
     const e = await readJson(res);
     throw Error(
@@ -140,3 +145,28 @@ export async function api<T>(
   }
   return readJson(res);
 }
+
+export function riskColor(r: Evidence) {
+  if (!r.source || r.source === "Simulation") return color(r.vis);
+  return r.risk == null
+    ? "#909ba4"
+    : r.risk >= 77
+      ? "#ff5246"
+      : r.risk >= 47
+        ? "#ffa43d"
+        : r.risk >= 23
+          ? "#ffdb58"
+          : "#59df88";
+}
+export function outlook(o: Option) {
+  const sources = o.sources?.join(" + ") || "";
+  return sources.includes("Historical")
+    ? sources + " · high uncertainty"
+    : sources.includes("Extended")
+      ? sources + " · increased uncertainty"
+      : sources;
+}
+export const readingLabel = (r: Evidence) =>
+  r.source === "Historical estimate"
+    ? "Historical risk " + r.risk + "/100"
+    : visibility(r.vis);

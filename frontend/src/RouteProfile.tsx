@@ -1,4 +1,10 @@
-import { color, visibility, type Option, type Route, type Pair } from "./model";
+import {
+  riskColor,
+  readingLabel,
+  type Option,
+  type Route,
+  type Pair,
+} from "./model";
 
 // Distance profile, not a geographic basemap. Keeps private-key route data
 // separate from all third-party map layers and browser Maps SDK credentials.
@@ -53,7 +59,7 @@ export default function RouteProfile({
                 <stop
                   key={i}
                   offset={(i + 0.5) / option.segments.length}
-                  stopColor={color(s.vis)}
+                  stopColor={riskColor(s)}
                 />
               ))}
             </linearGradient>
@@ -73,7 +79,7 @@ export default function RouteProfile({
             key={i}
             onClick={() => select(i)}
             className={"marker " + (i === selected ? "active" : "")}
-            style={{ ...location(i / n), color: color(r.vis) }}
+            style={{ ...location(i / n), color: riskColor(r) }}
           >
             <span className="dot" />
             <span
@@ -84,7 +90,7 @@ export default function RouteProfile({
                   : { left: "1rem", top: ".65rem" }
               }
             >
-              {route.labels?.[i]} · {visibility(r.vis)}
+              {route.labels?.[i]} · {readingLabel(r)}
             </span>
           </button>
         ))}

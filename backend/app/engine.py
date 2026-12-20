@@ -1,3 +1,4 @@
+import logging
 import json, math, os, time, asyncio, httpx, hashlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -44,14 +45,24 @@ class Trip(BaseModel):
             raise ValueError("Choose different stops")
         if self.departure.tzinfo:
             self.departure = self.departure.astimezone(IST).replace(tzinfo=None)
-        if not self.demo and not timedelta(0) < self.departure - datetime.now(
-            IST
-        ).replace(tzinfo=None) <= MAX_ADVANCE:
+        if (
+            not self.demo
+            and not timedelta(0)
+            < self.departure - datetime.now(IST).replace(tzinfo=None)
+            <= MAX_ADVANCE
+        ):
             raise ValueError("Choose a future departure within 45 days (IST)")
         return self
 
 
-class Reading(BaseModel):
+class Evidence(BaseModel):
+    source: str = "Simulation"
+    risk: int | None = None
+    samples: int = 0
+    low_visibility_frequency: float | None = None
+
+
+class Reading(Evidence):
     time: str
     temp: float | None
     humidity: float | None
@@ -63,10 +74,11 @@ class Reading(BaseModel):
     cloud: float | None
 
 
-class Segment(BaseModel):
+class Segment(Evidence):
     index: int
     vis: float | None
     time: str
+    arrival: str
 
 
 class Option(BaseModel):
@@ -74,10 +86,11 @@ class Option(BaseModel):
     readings: list[Reading]
     arrival: list[str]
     segments: list[Segment]
+    sources: list[str] = []
     coverage: int
     risk: int | None
     minimum: float | None
-    dense: int
+    dense: int | None
 
 
 class Alternative(BaseModel):
@@ -180,55 +193,156 @@ async def request(url, params):
 
 
 async def weather(points):
+    return await fetch_weather(points)
+
+
+async def fetch_weather(points, period=None):
     if len(points) > 40:
-        batches = [points[i : i + 40] for i in range(0, len(points), 40)]
-        results = await asyncio.gather(*(weather(b) for b in batches))
-        return dict(
-            rows=[row for part in results for row in part["rows"]],
-            fetched=min(r["fetched"] for r in results),
+        parts = await asyncio.gather(
+            *(
+                fetch_weather(points[i : i + 40], period)
+                for i in range(0, len(points), 40)
+            )
         )
-    digest = hashlib.sha256(str(points).encode()).hexdigest()
-    k = f"weather:{FORECAST_DAYS}:{datetime.now(IST).date()}:{digest}"
+        return dict(
+            rows=[row for part in parts for row in part["rows"]],
+            fetched=min(part["fetched"] for part in parts),
+        )
+    params = {
+        key: ",".join(f"{p[i]:.5f}" for p in points)
+        for i, key in enumerate(["longitude", "latitude"])
+    }
+    params.update(hourly=fields, timezone="Asia/Kolkata")
+    if period:
+        url = os.getenv(
+            "HISTORICAL_WEATHER_URL",
+            "https://historical-forecast-api.open-meteo.com/v1/forecast",
+        )
+        params.update(start_date=str(period[0]), end_date=str(period[1]))
+    else:
+        url = os.getenv("WEATHER_URL", "https://api.open-meteo.com/v1/forecast")
+        params.update(forecast_days=FORECAST_DAYS)
+    day = None if period else str(datetime.now(IST).date())
+    digest = hashlib.sha256(json.dumps([url, params, day]).encode()).hexdigest()
+    k = "weather:v2:" + digest
     cached = get(k)
     if cached:
         return cached
-    params = {
-        key: ",".join(f"{p[i]:.4f}" for p in points)
-        for i, key in enumerate(["longitude", "latitude"])
-    }
-    result = await request(
-        os.getenv("WEATHER_URL", "https://api.open-meteo.com/v1/forecast"),
-        dict(
-            **params, hourly=fields, timezone="Asia/Kolkata", forecast_days=FORECAST_DAYS
-        ),
-    )
-    rows = []
-    for loc in result if isinstance(result, list) else [result]:
-        h = loc["hourly"]
-        rows.append(
-            [
-                dict(
-                    time=t,
-                    **{
-                        k: h[f][j] if f in h and j < len(h[f]) else None
-                        for k, f in zip(keys, fields.split(","))
-                    },
-                )
-                for j, t in enumerate(h["time"])
-            ]
+    try:
+        result = await request(url, params)
+        locations = result if isinstance(result, list) else [result]
+        if len(locations) != len(points):
+            raise ValueError("Incomplete batch")
+        if any("location_id" in loc for loc in locations):
+            locations.sort(key=lambda loc: loc.get("location_id", 0))
+            if [loc.get("location_id", 0) for loc in locations] != list(
+                range(len(points))
+            ):
+                raise ValueError("Invalid location identifiers")
+        rows = []
+        for loc in locations:
+            if loc.get("utc_offset_seconds", 19800) != 19800:
+                raise ValueError("Unexpected timezone")
+            h = loc["hourly"]
+            series = []
+            for j, stamp in enumerate(h["time"]):
+                row = dict(time=stamp, source="Historical" if period else "Forecast")
+                for key, field in zip(keys, fields.split(",")):
+                    values = h.get(field) or []
+                    value = values[j] if j < len(values) else None
+                    if not isinstance(value, (int, float)) or not math.isfinite(value):
+                        value = None
+                    elif (key in ("vis", "wind") and value < 0) or (
+                        key == "humidity" and not 0 <= value <= 100
+                    ):
+                        value = None
+                    row[key] = value
+                series.append(row)
+            rows.append(series)
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError) as exc:
+        logging.warning(
+            "%s batch unavailable: %s",
+            "Archive" if period else "Forecast",
+            type(exc).__name__,
         )
-    if len(rows) != len(points):
-        raise ValueError("Incomplete forecast")
+        return dict(rows=[[] for _ in points], fetched=time.time())
     data = dict(rows=rows, fetched=time.time())
-    put(k, data, 900)
+    put(k, data, 604800 if period else 900)
     return data
 
 
+def hour(t):
+    if t.tzinfo:
+        t = t.astimezone(IST).replace(tzinfo=None)
+    return (t + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
+
+
 def match(rows, t):
-    target = (t + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:00")
+    target = hour(t).isoformat(timespec="minutes")
     return next(
         (r for r in rows if r["time"] == target),
-        dict(time=target, **dict.fromkeys(keys)),
+        dict(time=target, source="Insufficient", **dict.fromkeys(keys)),
+    )
+
+
+def score(row):
+    exposure = risk(row.get("vis"))
+    if any(row.get(k) is None for k in ("humidity", "temp", "dew", "wind")):
+        return exposure
+
+    def unit(x):
+        return max(0, min(1, x))
+
+    moisture = unit((row["humidity"] - 75) / 25)
+    saturation = unit(1 - (row["temp"] - row["dew"]) / 5)
+    calm = unit(1 - row["wind"] / 20)
+    potential = 70 * math.sqrt(moisture * saturation) * (0.25 + 0.75 * calm)
+    return max(exposure or 0, potential)
+
+
+def anniversary(t, years):
+    try:
+        return t.replace(year=t.year - years)
+    except ValueError:  # 29 February
+        return t.replace(year=t.year - years, day=28)
+
+
+def estimate(row, t, archives, index, today):
+    target = hour(t)
+    value = score(row)
+    if value is not None:
+        source = (
+            "Extended forecast" if (target.date() - today).days >= 7 else "Forecast"
+        )
+        return dict(row, risk=round(value), source=source)
+    scores, visibility = [], []
+    for years, locations in enumerate(archives, 1):
+        center = anniversary(target, years)
+        for offset in range(-3, 4):
+            stamp = (center + timedelta(days=offset)).isoformat(timespec="minutes")
+            sample = locations[index].get(stamp, {})
+            value = score(sample)
+            if value is not None:
+                scores.append(value)
+                if sample.get("vis") is not None:
+                    visibility.append(sample["vis"])
+    if len(scores) < 5:
+        return dict(row, source="Insufficient", risk=None)
+    frequency = (
+        sum(v < 1000 for v in visibility) / len(visibility)
+        if len(visibility) >= 5
+        else None
+    )
+    mean = sum(scores) / len(scores)
+    if frequency is not None:
+        mean = 0.75 * mean + 25 * frequency
+    return dict(
+        time=row["time"],
+        **dict.fromkeys(keys),
+        source="Historical estimate",
+        samples=len(scores),
+        low_visibility_frequency=frequency,
+        risk=round(mean),
     )
 
 
@@ -302,10 +416,32 @@ async def analyze(q: Trip):
         ]
     now = datetime.now(IST).replace(tzinfo=None)
     outside = (q.departure.date() - now.date()).days >= FORECAST_DAYS
-    if q.demo or outside:
-        data = dict(fetched=time.time(), rows=[[] for _ in samples + stops])
-    else:
-        data = await weather([line[j] for j in samples + stops])
+    locations = [line[j] for j in samples + stops]
+    data = dict(fetched=time.time(), rows=[[] for _ in locations])
+    archives = []
+    if not q.demo:
+        if not outside:
+            data = await weather(locations)
+        end = min(q.departure + timedelta(hours=9), now + MAX_ADVANCE) + timedelta(
+            minutes=minutes
+        )
+        if hour(end).date() >= now.date() + timedelta(days=FORECAST_DAYS):
+            periods = [
+                (
+                    anniversary(hour(q.departure), y).date() - timedelta(days=3),
+                    anniversary(hour(end), y).date() + timedelta(days=3),
+                )
+                for y in (1, 2)
+            ]
+            history = await asyncio.gather(
+                *(fetch_weather(locations, period) for period in periods)
+            )
+            if outside:
+                data["fetched"] = min(batch["fetched"] for batch in history)
+            archives = [
+                [{r["time"]: r for r in series} for series in batch["rows"]]
+                for batch in history
+            ]
     options = []
     for k in range(19):
         t = q.departure + timedelta(minutes=30 * k)
@@ -325,8 +461,18 @@ async def analyze(q: Trip):
                 for j in samples
             ]
         else:
-            readings = [match(row, eta(j)) for row, j in zip(data["rows"][n:], stops)]
-            segments = [match(row, eta(j)) for row, j in zip(data["rows"], samples)]
+            evidence = []
+            for i, j in enumerate(samples + stops):
+                arrival = eta(j)
+                row = match(data["rows"][i], arrival)
+                history = (
+                    archives
+                    if (hour(arrival).date() - now.date()).days >= FORECAST_DAYS
+                    else []
+                )
+                evidence.append(estimate(row, arrival, history, i, now.date()))
+            segments, readings = evidence[:n], evidence[n:]
+        scores = [r["risk"] for r in segments if r.get("risk") is not None]
         vs = [r["vis"] for r in segments if r["vis"] is not None]
         options.append(
             dict(
@@ -334,10 +480,15 @@ async def analyze(q: Trip):
                 readings=readings,
                 arrival=[eta(j).isoformat() for j in stops],
                 segments=[
-                    dict(index=j, vis=r["vis"], time=r["time"])
+                    dict(index=j, arrival=eta(j).isoformat(), **r)
                     for j, r in zip(samples, segments)
                 ],
-                coverage=round(len(vs) * 100 / n),
+                sources=sorted(
+                    {r.get("source", "Simulation") for r in segments + readings}
+                ),
+                coverage=(
+                    100 if len(scores) == n else min(99, round(len(scores) * 100 / n))
+                ),
                 risk=(
                     readings[0]["risk"]
                     if q.demo and 2 in ids
@@ -349,21 +500,24 @@ async def analyze(q: Trip):
                             )
                         )
                         if q.demo
-                        else round(sum(risk(v) for v in vs) / len(vs)) if vs else None
+                        else round(sum(scores) / len(scores)) if scores else None
                     )
                 ),
                 minimum=min(
                     vs + [r["vis"] for r in readings if r["vis"] is not None],
                     default=None,
                 ),
-                dense=round(
-                    km * sum(v < 200 for v in vs) / n * (0.828 if q.demo else 1)
+                dense=(
+                    round(km * sum(v < 200 for v in vs) / n * (0.828 if q.demo else 1))
+                    if len(vs) == n
+                    else None
                 ),
             )
         )
     best = min(
         (
-            i for i in range(len(options) - 4)
+            i
+            for i in range(len(options) - 4)
             if all(o["coverage"] == 100 for o in options[i : i + 5])
         ),
         key=lambda i: sum(o["risk"] for o in options[i : i + 5]),
@@ -404,7 +558,15 @@ async def analyze(q: Trip):
         source=(
             "Simulation"
             if q.demo
-            else ("Forecast unavailable / " if outside else "Open-Meteo / ")
+            else (
+                "Forecast unavailable / "
+                if not any(o["coverage"] for o in options)
+                else "Open-Meteo: "
+                + " + ".join(
+                    sorted({src for option in options for src in option["sources"]})
+                )
+                + " / "
+            )
             + ("Google Maps" if q.provider == "google" else "OSRM")
         ),
     )

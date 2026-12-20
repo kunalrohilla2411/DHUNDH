@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Sunrise } from "lucide-react";
-import { time, visibility, type Route } from "./model";
+import { time, outlook, visibility, type Route } from "./model";
 export default function Chart({
   route: r,
   index,
@@ -156,10 +156,13 @@ export default function Chart({
           <br />
           <span>
             {o.risk == null ? (
-              "Forecast unavailable"
+              "Insufficient data"
             ) : (
               <>
-                Fog Risk: {o.risk}/100 · Vis: {visibility(o.minimum)}
+                Fog Risk: {o.risk}/100 ·{" "}
+                {o.sources?.includes("Historical estimate")
+                  ? "Historical"
+                  : visibility(o.minimum)}
               </>
             )}
           </span>
@@ -175,8 +178,10 @@ export default function Chart({
             RECOMMENDED: {time(opts[best].time)} – {time(opts[best + 4].time)}
             <br />
             <span>
-              Risk: {opts[best].risk}/100 · Vis:{" "}
-              {visibility(opts[best].minimum)}
+              Risk: {opts[best].risk}/100 ·{" "}
+              {opts[best].sources?.includes("Historical estimate")
+                ? "Historical"
+                : visibility(opts[best].minimum)}
             </span>
           </div>
         )}
@@ -192,7 +197,7 @@ export default function Chart({
             style={{ left: Math.min(80, (hover / den) * 100) + "%" }}
           >
             {time(opts[hover].time)} IST · Risk {opts[hover].risk ?? "—"} ·{" "}
-            {visibility(opts[hover].minimum)}
+            {outlook(opts[hover])} · {opts[hover].coverage}%
           </div>
         )}
       </div>

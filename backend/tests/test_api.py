@@ -138,7 +138,8 @@ def test_departure_window(client, monkeypatch):
         response = client.post(
             "/api/route/optimize",
             json=dict(
-                demo=False, departure=departure.astimezone(engine.timezone.utc).isoformat()
+                demo=False,
+                departure=departure.astimezone(engine.timezone.utc).isoformat(),
             ),
         )
         assert response.status_code == 200
@@ -151,7 +152,9 @@ def test_departure_window(client, monkeypatch):
         assert all(o["risk"] is None and not o["coverage"] for o in result["options"])
 
     for days in (6, 15, 30, 44):
-        engine.Trip(demo=False, departure=now.replace(tzinfo=None) + timedelta(days=days))
+        engine.Trip(
+            demo=False, departure=now.replace(tzinfo=None) + timedelta(days=days)
+        )
 
 
 def test_forecast_range(client, monkeypatch):
@@ -164,3 +167,102 @@ def test_forecast_range(client, monkeypatch):
     rows = client.get("/api/forecast?location=2").json()["rows"]
     assert engine.match(rows, datetime(2027, 1, 4, 23))["vis"] == 420
     assert engine.match(rows, datetime(2027, 1, 5))["vis"] is None
+
+
+def test_meteorology_and_missing_data():
+    moist = dict(vis=24140, humidity=99, temp=8, dew=7.9, wind=2)
+    assert engine.score(moist) > engine.score(dict(moist, wind=20)) > 0
+    assert engine.score(dict(moist, humidity=50, dew=-2)) == 0
+    assert engine.score(dict(moist, vis=100)) == 100
+    assert engine.score(dict(moist, vis=None, dew=None)) is None
+    assert engine.hour(datetime.fromisoformat("2026-12-31T18:00+00:00")) == datetime(
+        2027, 1, 1
+    )
+
+
+def test_batch_identity_and_cache(client, monkeypatch):
+    import asyncio
+
+    calls = []
+
+    async def provider(url, params):
+        calls.append(params)
+        return [
+            dict(
+                location_id=1, hourly=dict(time=["2026-12-21T04:00"], visibility=[200])
+            ),
+            dict(hourly=dict(time=["2026-12-21T04:00"], visibility=[100])),
+        ]
+
+    monkeypatch.setattr(engine, "request", provider)
+    points = [[74.857, 32.7266], [75.7873, 26.9124]]
+    for batch in (points, points, points[::-1]):
+        data = asyncio.run(engine.weather(batch))
+        assert [rows[0]["vis"] for rows in data["rows"]] == [100, 200]
+    assert len(calls) == 2
+    assert calls[0]["longitude"] == "74.85700,75.78730"
+    assert calls[0]["latitude"] == "32.72660,26.91240"
+
+
+def test_cross_horizon_and_history(client, monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 20, tzinfo=engine.IST).astimezone(tz)
+
+    monkeypatch.setattr(engine, "datetime", Clock)
+
+    async def provider(url, params):
+        if "overview" in params:
+            return {
+                "routes": [
+                    dict(
+                        distance=16000,
+                        duration=7200,
+                        legs=[dict(annotation=dict(duration=[600, 6600]))],
+                        geometry=dict(coordinates=[[75, 28], [75.1, 28], [75.2, 28]]),
+                    )
+                ]
+            }
+        count = len(params["latitude"].split(","))
+        if "forecast_days" in params:
+            times = ["2027-01-04T23:00"]
+        else:
+            start = datetime.fromisoformat(params["start_date"])
+            end = datetime.fromisoformat(params["end_date"])
+            times = [
+                (start + timedelta(hours=h)).isoformat(timespec="minutes")
+                for h in range(24 * ((end - start).days + 1))
+            ]
+        return [
+            dict(
+                hourly=dict(
+                    time=times,
+                    visibility=[
+                        100 if t[11:13] in ("04", "05") else 4000 for t in times
+                    ],
+                )
+            )
+            for _ in range(count)
+        ]
+
+    monkeypatch.setattr(engine, "request", provider)
+
+    def analyze(date):
+        response = client.post(
+            "/api/route/optimize", json=dict(demo=False, departure=date)
+        )
+        assert response.status_code == 200
+        return response.json()
+
+    mixed = analyze("2027-01-04T23:00")["options"][0]
+    assert mixed["sources"] == ["Extended forecast", "Historical estimate"]
+    assert mixed["arrival"][1] == "2027-01-05T01:00:00"
+    assert mixed["readings"][1]["samples"] == 14
+    for date in ("2027-01-10", "2027-01-21"):
+        result = analyze(date + "T04:00")
+        option = result["options"][0]
+        assert option["coverage"] == 100 and result["recommended"] > 0
+        assert option["minimum"] is None and option["dense"] is None
+        assert option["readings"][0]["low_visibility_frequency"] == 1
+        assert option["readings"][0]["temp"] is None

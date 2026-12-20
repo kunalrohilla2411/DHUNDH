@@ -1,3 +1,4 @@
+import { riskColor, readingLabel } from "./model";
 import { temp, unit } from "./auth";
 import { createGoogleMap, loadGoogle } from "./googleMap";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -340,6 +341,7 @@ export default function RoadMap(props: Props) {
       }
       const palette = (i: number) => {
         const v = bands[i].vis;
+        if (layer === "Fog Density") return riskColor(bands[i]);
         if (layer !== "Thermal") return color(v);
         const temp =
           o.readings[
@@ -524,7 +526,7 @@ export default function RoadMap(props: Props) {
             <button
               key={id}
               className={"marker " + (i === props.selected ? "active" : "")}
-              style={{ color: color(v) }}
+              style={{ color: riskColor(r) }}
               onClick={() => props.select(i)}
             >
               <span className="dot" />
@@ -539,10 +541,12 @@ export default function RoadMap(props: Props) {
                 <b style={{ color: v != null && v < 150 ? color(v) : "white" }}>
                   {layer === "Thermal"
                     ? temp(r.temp) + "°" + unit()
-                    : (v != null && v < 150 ? "CRITICAL FOG" : condition(v)) +
-                      " (" +
-                      visibility(v) +
-                      ")"}
+                    : r.source === "Historical estimate"
+                      ? readingLabel(r)
+                      : (v != null && v < 150 ? "CRITICAL FOG" : condition(v)) +
+                        " (" +
+                        visibility(v) +
+                        ")"}
                   {props.counts[id]
                     ? " • " + props.counts[id] + " reports"
                     : ""}
